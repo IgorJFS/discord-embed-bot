@@ -4,7 +4,7 @@
   "scripts": {
     "dev": "tsx ./bot.ts",
     "build": "tsc",
-    "start": "node dist/bot.ts"
+    "start": "node ./bot.ts"
   },
   "dependencies": {
     "discord.js": "^14.16.3",

@@ -117,6 +117,44 @@ function isInstagram(url: string): boolean {
   }
 }
 
+function writeCookieFile(envVarValue: string | undefined, targetPath: string) {
+  if (!envVarValue) {
+    console.log(`Variável de ambiente para cookies em ${targetPath} não fornecida ou vazia.`);
+    return;
+  }
+  try {
+    const dir = path.dirname(targetPath);
+    fs.mkdirSync(dir, { recursive: true });
+
+    // Substitui quebras de linha escapadas \n por quebras de linha reais
+    const formattedContent = envVarValue.replace(/\\n/g, "\n");
+    fs.writeFileSync(targetPath, formattedContent, "utf8");
+    console.log(`Arquivo de cookies criado com sucesso em: ${targetPath}`);
+  } catch (error) {
+    console.error(`Erro ao criar arquivo de cookies em ${targetPath}:`, error);
+  }
+}
+
+function logAuthOrLoginError(err: any, platform: string) {
+  const errMsg = err?.stderr || err?.message || "";
+  const lower = errMsg.toLowerCase();
+  
+  if (
+    lower.includes("sign in") || 
+    lower.includes("login") || 
+    lower.includes("log in") ||
+    lower.includes("private") || 
+    lower.includes("age") || 
+    lower.includes("confirm your age") ||
+    lower.includes("cookies")
+  ) {
+    console.error(`\n[ERRO DE AUTENTICAÇÃO / LOGIN REQUERIDO - ${platform.toUpperCase()}]`);
+    console.error(`O download falhou porque o conteúdo é privado, restrito por idade ou requer login.`);
+    console.error(`Se os cookies foram fornecidos, eles podem ter expirado e precisam ser atualizados nas variáveis de ambiente.`);
+    console.error(`Detalhes do erro do yt-dlp:\n${errMsg.trim()}\n`);
+  }
+}
+
 interface DownloadAttempt {
   description: string;
   useCookies: boolean;
@@ -128,8 +166,8 @@ async function downloadMedia(link: string, outputTemplate: string): Promise<stri
   const isYt = isYoutube(link);
   const isIg = isInstagram(link);
 
-  const youtubeCookies = "/data/cookies/youtube.txt";
-  const instagramCookies = "/data/cookies/instagram.txt";
+  const youtubeCookies = "/tmp/youtube.txt";
+  const instagramCookies = "/tmp/instagram.txt";
 
   const hasYtCookies = fs.existsSync(youtubeCookies);
   const hasIgCookies = fs.existsSync(instagramCookies);
@@ -245,7 +283,9 @@ async function downloadMedia(link: string, outputTemplate: string): Promise<stri
         return filePath;
       }
     } catch (err) {
-      console.warn(`Tentativa [${i + 1}/${uniqueAttempts.length}] (${att.description}) falhou:`, err);
+      console.warn(`Tentativa [${i + 1}/${uniqueAttempts.length}] (${att.description}) falhou.`);
+      const platform = isYt ? "youtube" : (isIg ? "instagram" : "geral");
+      logAuthOrLoginError(err, platform);
       lastError = err;
     }
   }
@@ -314,13 +354,9 @@ console.log(`RAM usada: ${Math.round(mem.rss / 1024 / 1024)}MB`);
 // ─────────────────────────────────────────
 
 async function main() {
-  // Garante que o diretório de cookies existe em produção (/data/cookies)
-  try {
-    fs.mkdirSync("/data/cookies", { recursive: true });
-    console.log("Diretório /data/cookies verificado/criado.");
-  } catch (error) {
-    console.warn("Não foi possível criar o diretório /data/cookies (pode ser ambiente local de desenvolvimento):", error);
-  }
+  // Cria os arquivos de cookies dinamicamente a partir das variáveis de ambiente
+  writeCookieFile(process.env.YT_COOKIES, "/tmp/youtube.txt");
+  writeCookieFile(process.env.IG_COOKIES, "/tmp/instagram.txt");
 
   // Primeiro registra os comandos na API do Discord
   await registerCommands();

@@ -44,8 +44,8 @@ const embedCommand = new SlashCommandBuilder()
     option
       .setName("link")
       .setDescription("Cole aqui o link do vídeo")
-      .setRequired(true)
-  )  // Diz que o comando funciona tanto instalado em servidor quanto em conta
+      .setRequired(true),
+  ) // Diz que o comando funciona tanto instalado em servidor quanto em conta
   .setIntegrationTypes([0, 1])
   // Diz que pode ser usado em servidor, DM com o bot, e DM com outros usuários
   .setContexts([0, 1, 2]);
@@ -119,7 +119,9 @@ function isInstagram(url: string): boolean {
 
 function writeCookieFile(envVarValue: string | undefined, targetPath: string) {
   if (!envVarValue) {
-    console.log(`Variável de ambiente para cookies em ${targetPath} não fornecida ou vazia.`);
+    console.log(
+      `Variável de ambiente para cookies em ${targetPath} não fornecida ou vazia.`,
+    );
     return;
   }
   try {
@@ -138,19 +140,25 @@ function writeCookieFile(envVarValue: string | undefined, targetPath: string) {
 function logAuthOrLoginError(err: any, platform: string) {
   const errMsg = err?.stderr || err?.message || "";
   const lower = errMsg.toLowerCase();
-  
+
   if (
-    lower.includes("sign in") || 
-    lower.includes("login") || 
+    lower.includes("sign in") ||
+    lower.includes("login") ||
     lower.includes("log in") ||
-    lower.includes("private") || 
-    lower.includes("age") || 
+    lower.includes("private") ||
+    lower.includes("age") ||
     lower.includes("confirm your age") ||
     lower.includes("cookies")
   ) {
-    console.error(`\n[ERRO DE AUTENTICAÇÃO / LOGIN REQUERIDO - ${platform.toUpperCase()}]`);
-    console.error(`O download falhou porque o conteúdo é privado, restrito por idade ou requer login.`);
-    console.error(`Se os cookies foram fornecidos, eles podem ter expirado e precisam ser atualizados nas variáveis de ambiente.`);
+    console.error(
+      `\n[ERRO DE AUTENTICAÇÃO / LOGIN REQUERIDO - ${platform.toUpperCase()}]`,
+    );
+    console.error(
+      `O download falhou porque o conteúdo é privado, restrito por idade ou requer login.`,
+    );
+    console.error(
+      `Se os cookies foram fornecidos, eles podem ter expirado e precisam ser atualizados nas variáveis de ambiente.`,
+    );
     console.error(`Detalhes do erro do yt-dlp:\n${errMsg.trim()}\n`);
   }
 }
@@ -162,7 +170,10 @@ interface DownloadAttempt {
   cookiePath?: string;
 }
 
-async function downloadMedia(link: string, outputTemplate: string): Promise<string> {
+async function downloadMedia(
+  link: string,
+  outputTemplate: string,
+): Promise<string> {
   const isYt = isYoutube(link);
   const isIg = isInstagram(link);
 
@@ -184,7 +195,8 @@ async function downloadMedia(link: string, outputTemplate: string): Promise<stri
         cookiePath: youtubeCookies,
       });
       attempts.push({
-        description: "YouTube (com cookies, sem filtro de formato para imagens/outros)",
+        description:
+          "YouTube (com cookies, sem filtro de formato para imagens/outros)",
         useCookies: true,
         useFormat: false,
         cookiePath: youtubeCookies,
@@ -197,7 +209,8 @@ async function downloadMedia(link: string, outputTemplate: string): Promise<stri
       useFormat: true,
     });
     attempts.push({
-      description: "YouTube (sem cookies, sem filtro de formato para imagens/outros)",
+      description:
+        "YouTube (sem cookies, sem filtro de formato para imagens/outros)",
       useCookies: false,
       useFormat: false,
     });
@@ -210,7 +223,8 @@ async function downloadMedia(link: string, outputTemplate: string): Promise<stri
       useFormat: true,
     });
     attempts.push({
-      description: "Instagram (sem cookies, sem filtro de formato para imagens/outros)",
+      description:
+        "Instagram (sem cookies, sem filtro de formato para imagens/outros)",
       useCookies: false,
       useFormat: false,
     });
@@ -223,7 +237,8 @@ async function downloadMedia(link: string, outputTemplate: string): Promise<stri
         cookiePath: instagramCookies,
       });
       attempts.push({
-        description: "Instagram (com cookies, sem filtro de formato para imagens/outros)",
+        description:
+          "Instagram (com cookies, sem filtro de formato para imagens/outros)",
         useCookies: true,
         useFormat: false,
         cookiePath: instagramCookies,
@@ -258,11 +273,16 @@ async function downloadMedia(link: string, outputTemplate: string): Promise<stri
 
   for (let i = 0; i < uniqueAttempts.length; i++) {
     const att = uniqueAttempts[i];
-    console.log(`Tentando baixar [${i + 1}/${uniqueAttempts.length}]: ${att.description}...`);
+    console.log(
+      `Tentando baixar [${i + 1}/${uniqueAttempts.length}]: ${att.description}...`,
+    );
     try {
       const args: string[] = [];
       if (att.useFormat) {
-        args.push("--format", "mp4/bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best");
+        args.push(
+          "--format",
+          "mp4/bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best",
+        );
       }
       args.push("--output", outputTemplate);
       args.push("--print", "after_move:filepath");
@@ -279,18 +299,25 @@ async function downloadMedia(link: string, outputTemplate: string): Promise<stri
       const filePath = stdout.trim();
 
       if (filePath && fs.existsSync(filePath)) {
-        console.log(`Download concluído com sucesso via ${att.description}: ${filePath}`);
+        console.log(
+          `Download concluído com sucesso via ${att.description}: ${filePath}`,
+        );
         return filePath;
       }
     } catch (err) {
-      console.warn(`Tentativa [${i + 1}/${uniqueAttempts.length}] (${att.description}) falhou.`);
-      const platform = isYt ? "youtube" : (isIg ? "instagram" : "geral");
+      console.warn(
+        `Tentativa [${i + 1}/${uniqueAttempts.length}] (${att.description}) falhou.`,
+      );
+      const platform = isYt ? "youtube" : isIg ? "instagram" : "geral";
       logAuthOrLoginError(err, platform);
       lastError = err;
     }
   }
 
-  throw lastError || new Error("Falha ao baixar o arquivo após todas as tentativas.");
+  throw (
+    lastError ||
+    new Error("Falha ao baixar o arquivo após todas as tentativas.")
+  );
 }
 
 // ─────────────────────────────────────────
@@ -322,20 +349,18 @@ async function handleEmbed(interaction: ChatInputCommandInteraction) {
     if (stats.size > MAX_FILE_SIZE) {
       const sizeMB = Math.round(stats.size / (1024 * 1024));
       await interaction.editReply(
-        `Vídeo muito grande (${sizeMB}MB). O Discord aceita no máximo 25MB.`
+        `Vídeo muito grande (${sizeMB}MB). O Discord aceita no máximo 25MB.`,
       );
       return;
     }
 
     // Envia o arquivo como anexo
     await interaction.editReply({ files: [downloadedFile] });
-
   } catch (error) {
     console.error("Erro ao processar link:", error);
     await interaction.editReply(
-      "Não consegui processar esse link. Pode ser que a plataforma não seja suportada ou o vídeo seja privado."
+      "Não consegui processar esse link. Pode ser que a plataforma não seja suportada ou o vídeo seja privado.",
     );
-
   } finally {
     // finally sempre executa, mesmo se deu erro
     // garante que o arquivo temporário seja deletado

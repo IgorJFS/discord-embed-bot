@@ -96,6 +96,164 @@ client.on("interactionCreate", async (interaction) => {
 });
 
 // ─────────────────────────────────────────
+//  FUNÇÕES AUXILIARES DE DOWNLOAD E COOKIES
+// ─────────────────────────────────────────
+
+function isYoutube(url: string): boolean {
+  try {
+    const hostname = new URL(url).hostname.toLowerCase();
+    return hostname.includes("youtube.com") || hostname.includes("youtu.be");
+  } catch {
+    return url.includes("youtube.com") || url.includes("youtu.be");
+  }
+}
+
+function isInstagram(url: string): boolean {
+  try {
+    const hostname = new URL(url).hostname.toLowerCase();
+    return hostname.includes("instagram.com");
+  } catch {
+    return url.includes("instagram.com");
+  }
+}
+
+interface DownloadAttempt {
+  description: string;
+  useCookies: boolean;
+  useFormat: boolean;
+  cookiePath?: string;
+}
+
+async function downloadMedia(link: string, outputTemplate: string): Promise<string> {
+  const isYt = isYoutube(link);
+  const isIg = isInstagram(link);
+
+  const youtubeCookies = "/data/cookies/youtube.txt";
+  const instagramCookies = "/data/cookies/instagram.txt";
+
+  const hasYtCookies = fs.existsSync(youtubeCookies);
+  const hasIgCookies = fs.existsSync(instagramCookies);
+
+  const attempts: DownloadAttempt[] = [];
+
+  if (isYt) {
+    // Para o YouTube, se os cookies existirem, tentamos usá-los logo na primeira tentativa.
+    if (hasYtCookies) {
+      attempts.push({
+        description: "YouTube (com cookies, com filtro de formato)",
+        useCookies: true,
+        useFormat: true,
+        cookiePath: youtubeCookies,
+      });
+      attempts.push({
+        description: "YouTube (com cookies, sem filtro de formato para imagens/outros)",
+        useCookies: true,
+        useFormat: false,
+        cookiePath: youtubeCookies,
+      });
+    }
+    // Fallbacks sem cookies (ou caso o arquivo de cookies não exista)
+    attempts.push({
+      description: "YouTube (sem cookies, com filtro de formato)",
+      useCookies: false,
+      useFormat: true,
+    });
+    attempts.push({
+      description: "YouTube (sem cookies, sem filtro de formato para imagens/outros)",
+      useCookies: false,
+      useFormat: false,
+    });
+  } else if (isIg) {
+    // Para o Instagram: tenta sem cookies primeiro (com filtro e depois sem filtro para imagens),
+    // e depois tenta com cookies caso os cookies existam.
+    attempts.push({
+      description: "Instagram (sem cookies, com filtro de formato)",
+      useCookies: false,
+      useFormat: true,
+    });
+    attempts.push({
+      description: "Instagram (sem cookies, sem filtro de formato para imagens/outros)",
+      useCookies: false,
+      useFormat: false,
+    });
+
+    if (hasIgCookies) {
+      attempts.push({
+        description: "Instagram (com cookies, com filtro de formato)",
+        useCookies: true,
+        useFormat: true,
+        cookiePath: instagramCookies,
+      });
+      attempts.push({
+        description: "Instagram (com cookies, sem filtro de formato para imagens/outros)",
+        useCookies: true,
+        useFormat: false,
+        cookiePath: instagramCookies,
+      });
+    }
+  } else {
+    // Outras plataformas
+    attempts.push({
+      description: "Geral (com filtro de formato)",
+      useCookies: false,
+      useFormat: true,
+    });
+    attempts.push({
+      description: "Geral (sem filtro de formato para imagens/outros)",
+      useCookies: false,
+      useFormat: false,
+    });
+  }
+
+  // Remove tentativas duplicadas (ex: se useCookies for false nas duas primeiras por falta de cookies)
+  const uniqueAttempts: DownloadAttempt[] = [];
+  const keysSeen = new Set<string>();
+  for (const att of attempts) {
+    const key = `${att.useCookies}-${att.useFormat}-${att.cookiePath || ""}`;
+    if (!keysSeen.has(key)) {
+      keysSeen.add(key);
+      uniqueAttempts.push(att);
+    }
+  }
+
+  let lastError: any = null;
+
+  for (let i = 0; i < uniqueAttempts.length; i++) {
+    const att = uniqueAttempts[i];
+    console.log(`Tentando baixar [${i + 1}/${uniqueAttempts.length}]: ${att.description}...`);
+    try {
+      const args: string[] = [];
+      if (att.useFormat) {
+        args.push("--format", "mp4/bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best");
+      }
+      args.push("--output", outputTemplate);
+      args.push("--print", "after_move:filepath");
+      args.push("--no-playlist");
+      args.push("--quiet");
+
+      if (att.useCookies && att.cookiePath && fs.existsSync(att.cookiePath)) {
+        args.push("--cookies", att.cookiePath);
+      }
+
+      args.push(link);
+
+      const { stdout } = await execFileAsync("yt-dlp", args);
+      const filePath = stdout.trim();
+
+      if (filePath && fs.existsSync(filePath)) {
+        console.log(`Download concluído com sucesso via ${att.description}: ${filePath}`);
+        return filePath;
+      }
+    } catch (err) {
+      console.warn(`Tentativa [${i + 1}/${uniqueAttempts.length}] (${att.description}) falhou:`, err);
+      lastError = err;
+    }
+  }
+
+  throw lastError || new Error("Falha ao baixar o arquivo após todas as tentativas.");
+}
+
+// ─────────────────────────────────────────
 //  LÓGICA DO /embed
 // ─────────────────────────────────────────
 
@@ -116,24 +274,8 @@ async function handleEmbed(interaction: ChatInputCommandInteraction) {
   let downloadedFile: string | null = null;
 
   try {
-    // Roda o yt-dlp como processo externo e aguarda terminar
-    // É exatamente como rodar no terminal: yt-dlp -o "..." --print after_move:filepath <link>
-    const { stdout } = await execFileAsync("yt-dlp", [
-      "--format", "mp4/bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best",
-      "--output", outputTemplate,
-      "--print", "after_move:filepath", // imprime o caminho do arquivo após o download
-      "--no-playlist",
-      "--quiet",
-      link,
-    ]);
-
-    // stdout contém o caminho do arquivo baixado
-    downloadedFile = stdout.trim();
-
-    if (!downloadedFile || !fs.existsSync(downloadedFile)) {
-      await interaction.editReply("Não consegui baixar o vídeo. Tenta outro link.");
-      return;
-    }
+    // Realiza o download usando a lógica com retries e cookies
+    downloadedFile = await downloadMedia(link, outputTemplate);
 
     // Verifica o tamanho antes de tentar enviar
     const stats = fs.statSync(downloadedFile);
@@ -172,6 +314,14 @@ console.log(`RAM usada: ${Math.round(mem.rss / 1024 / 1024)}MB`);
 // ─────────────────────────────────────────
 
 async function main() {
+  // Garante que o diretório de cookies existe em produção (/data/cookies)
+  try {
+    fs.mkdirSync("/data/cookies", { recursive: true });
+    console.log("Diretório /data/cookies verificado/criado.");
+  } catch (error) {
+    console.warn("Não foi possível criar o diretório /data/cookies (pode ser ambiente local de desenvolvimento):", error);
+  }
+
   // Primeiro registra os comandos na API do Discord
   await registerCommands();
 

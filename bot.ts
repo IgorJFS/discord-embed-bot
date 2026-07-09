@@ -11,6 +11,7 @@ import { promisify } from "util";
 import * as fs from "fs";
 import * as path from "path";
 import * as dotenv from "dotenv";
+import * as http from "http";
 
 // Carrega as variáveis do arquivo .env
 dotenv.config();
@@ -18,6 +19,14 @@ dotenv.config();
 // ─────────────────────────────────────────
 //  CONFIGURAÇÃO
 // ─────────────────────────────────────────
+
+// Evita que o app crashe e o Render dê timeout/shutdown por erro não tratado
+process.on("uncaughtException", (err) => {
+  console.error("Uncaught Exception:", err);
+});
+process.on("unhandledRejection", (reason, promise) => {
+  console.error("Unhandled Rejection at:", promise, "reason:", reason);
+});
 
 const TOKEN = process.env.DISCORD_TOKEN!;
 const CLIENT_ID = process.env.DISCORD_CLIENT_ID!;
@@ -339,6 +348,8 @@ async function handleEmbed(interaction: ChatInputCommandInteraction) {
   const outputTemplate = path.join(DOWNLOAD_DIR, "%(id)s.%(ext)s");
 
   let downloadedFile: string | null = null;
+  let fileTooBig = false;
+  let sizeMB = 0;
 
   try {
     // Realiza o download usando a lógica com retries e cookies
@@ -347,20 +358,39 @@ async function handleEmbed(interaction: ChatInputCommandInteraction) {
     // Verifica o tamanho antes de tentar enviar
     const stats = fs.statSync(downloadedFile);
     if (stats.size > MAX_FILE_SIZE) {
-      const sizeMB = Math.round(stats.size / (1024 * 1024));
-      await interaction.editReply(
-        `Vídeo muito grande (${sizeMB}MB). O Discord aceita no máximo 25MB.`,
-      );
-      return;
+      fileTooBig = true;
+      sizeMB = Math.round(stats.size / (1024 * 1024));
+      throw new Error("FILE_TOO_BIG");
     }
 
-    // Envia o arquivo como anexo
-    await interaction.editReply({ files: [downloadedFile] });
-  } catch (error) {
+    // Envia o arquivo como anexo e mantém o link original
+    await interaction.editReply({ content: `Link original: <${link}>`, files: [downloadedFile] });
+  } catch (error: any) {
     console.error("Erro ao processar link:", error);
-    await interaction.editReply(
-      "Não consegui processar esse link. Pode ser que a plataforma não seja suportada ou o vídeo seja privado.",
-    );
+    
+    const isSizeError = error.message === "FILE_TOO_BIG";
+
+    if (isInstagram(link)) {
+      const kkLink = link.replace(/(https?:\/\/)?(www\.)?instagram\.com/i, "$1kkinstagram.com");
+      
+      const reason = isSizeError 
+        ? `Vídeo muito grande (${sizeMB}MB). O Discord aceita no máximo 25MB.`
+        : `Não consegui baixar o vídeo do Instagram.`;
+        
+      await interaction.editReply(
+        `${reason} Tentando player alternativo:\n${kkLink}\n\nLink original: <${link}>`
+      );
+    } else {
+      if (isSizeError) {
+        await interaction.editReply(
+          `Vídeo muito grande (${sizeMB}MB). O Discord aceita no máximo 25MB.\n\nLink original: <${link}>`
+        );
+      } else {
+        await interaction.editReply(
+          `Não consegui processar esse link. Pode ser que a plataforma não seja suportada ou o vídeo seja privado.\n\nLink original: <${link}>`
+        );
+      }
+    }
   } finally {
     // finally sempre executa, mesmo se deu erro
     // garante que o arquivo temporário seja deletado
@@ -382,6 +412,15 @@ async function main() {
   // Cria os arquivos de cookies dinamicamente a partir das variáveis de ambiente
   writeCookieFile(process.env.YT_COOKIES, "/tmp/youtube.txt");
   writeCookieFile(process.env.IG_COOKIES, "/tmp/instagram.txt");
+
+  // Servidor HTTP simples para o Render não matar o app no cold start (Web Services)
+  const PORT = process.env.PORT || 3000;
+  http.createServer((req, res) => {
+    res.writeHead(200, { "Content-Type": "text/plain" });
+    res.end("Bot de Embeds do Discord está rodando!");
+  }).listen(PORT, () => {
+    console.log(`Servidor HTTP ouvindo na porta ${PORT} para health checks do Render.`);
+  });
 
   // Primeiro registra os comandos na API do Discord
   await registerCommands();

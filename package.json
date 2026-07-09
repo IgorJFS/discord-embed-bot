@@ -1,6 +1,6 @@
 {
   "name": "wackie-bot",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "scripts": {
     "dev": "tsx ./bot.ts",
     "build": "tsc",
